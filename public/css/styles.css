@@ -1,0 +1,178 @@
+/* Diagram canvas and thread lanes */
+.diagram-root {
+    position: relative;
+    overflow: auto;
+    padding: 24px;
+    font-family: system-ui, sans-serif;
+}
+
+.diagram-lanes {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 32px;
+}
+
+.diagram-thread {
+    min-width: 240px;
+    padding: 12px;
+    border: 1px solid #c8c8c8;
+    border-radius: 12px;
+    background: #f8f8f8;
+}
+
+.diagram-thread-title {
+    margin-bottom: 16px;
+    padding: 8px;
+    border-bottom: 1px solid #ddd;
+    font-weight: 700;
+    text-align: center;
+}
+
+.diagram-thread-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+/* SVG arrows and labels */
+.diagram-arrow-layer {
+    position: absolute;
+    z-index: 10;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.diagram-arrow {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    vector-effect: non-scaling-stroke;
+}
+
+.diagram-arrow-layer marker path {
+    fill: currentColor;
+}
+
+.diagram-arrow-flow,
+.diagram-arrow-cross-thread-flow {
+    opacity: 0.75;
+}
+
+.diagram-arrow-goto {
+    stroke-dasharray: 6 4;
+}
+
+.diagram-arrow-wait {
+    stroke-dasharray: 3 3;
+}
+
+/*
+ * A same-target goto bundle consists of one arrowheaded trunk and one branch
+ * for each additional source.
+ */
+.diagram-arrow-bundle-trunk {
+    stroke-width: 1.9;
+}
+
+.diagram-arrow-bundle-branch {
+    stroke-width: 1.5;
+    opacity: 0.85;
+}
+
+.diagram-arrow-label {
+    fill: currentColor;
+    dominant-baseline: middle;
+    pointer-events: none;
+}
+
+/* Statement blocks */
+.diagram-block {
+    position: relative;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 1px solid #777;
+    border-radius: 8px;
+    background: #fff;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.diagram-wait-block {
+    border-color: #8b6aa8;
+    background: #f7efff;
+}
+
+.diagram-goto-block {
+    border-color: #c56b00;
+    background: #fff5e8;
+}
+
+.diagram-condition-block {
+    border-color: #888;
+    border-radius: 4px;
+    background: #fffde8;
+    font-weight: 600;
+}
+
+.diagram-label-anchor {
+    position: relative;
+    min-height: 8px;
+    color: #777;
+    font-size: 11px;
+    text-align: center;
+}
+
+/* Structured if rows */
+.diagram-if-branch-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 8px;
+    margin: 8px 0 4px;
+}
+
+.diagram-if-branch-spine {
+    align-self: stretch;
+    justify-self: center;
+    width: 2px;
+    min-height: 100%;
+    border-radius: 999px;
+    background: #777;
+}
+
+.diagram-if-branch-header {
+    width: 100%;
+}
+
+.diagram-if-else-header {
+    width: fit-content;
+    padding: 4px 10px;
+    border: 1px solid #999;
+    border-radius: 999px;
+    background: #f3f3f3;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.diagram-if-end-anchor {
+    width: fit-content;
+    min-height: 10px;
+    padding: 2px 8px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.55;
+}
+
+.diagram-if-end-row {
+    margin-top: 4px;
+    margin-bottom: 4px;
+}

@@ -109,9 +109,22 @@
     background: #f7efff;
 }
 
+/* Compact icon node used as the source of a goto edge. */
 .diagram-goto-block {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    width: 32px;
+    height: 32px;
+    margin-right: auto;
+    margin-left: auto;
+    padding: 0;
     border-color: #c56b00;
+    border-radius: 999px;
     background: #fff5e8;
+    font-size: 18px;
+    line-height: 1;
 }
 
 .diagram-condition-block {
@@ -121,11 +134,23 @@
     font-weight: 600;
 }
 
+/* Visible pin that participates in normal flow and receives goto edges. */
 .diagram-label-anchor {
     position: relative;
-    min-height: 8px;
-    color: #777;
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    margin-right: auto;
+    margin-left: auto;
+    padding: 0;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
     text-align: center;
 }
 

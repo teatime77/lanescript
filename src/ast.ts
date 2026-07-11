@@ -1,4 +1,4 @@
-// diagram_ast.ts
+// ast.ts
 
 /** Identifies every node type currently supported by the workflow DSL. */
 export type NodeKind =

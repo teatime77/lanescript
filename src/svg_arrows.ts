@@ -1,4 +1,4 @@
-// diagram_svg_arrows.ts
+// svg_arrows.ts
 
 import {
     type EdgeKind,

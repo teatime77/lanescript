@@ -1,4 +1,4 @@
-// diagram_html_renderer.ts
+// html_renderer.ts
 
 import {
     type DiagramDocument,
@@ -493,9 +493,19 @@ export class HtmlDiagramRenderer {
         rendered: RenderedDiagram,
     ): FlowInfo {
         if (statement instanceof LabelStatement) {
+            /*
+             * Labels are visible control-flow nodes. Normal execution enters
+             * the pin and continues from it, while goto edges may also enter
+             * the same element from its left-side anchor.
+             */
             return {
-                entries: [],
-                exits: [],
+                entries: [statement],
+                exits: [
+                    {
+                        statement,
+                        sourceThreadId: statement.threadId,
+                    },
+                ],
             };
         }
 
@@ -715,7 +725,11 @@ export class HtmlDiagramRenderer {
         const parent = rendered.getThreadBody(statement.threadId);
         const element = this.createDiv("diagram-label-anchor");
 
-        element.textContent = statement.id;
+        element.textContent = "📌";
+        element.title = `label ${statement.id}`;
+        element.dataset.labelId = statement.id;
+        element.setAttribute("role", "img");
+        element.setAttribute("aria-label", `label ${statement.id}`);
         element.style.position = "relative";
 
         this.applyBranchIndent(element, context);
@@ -793,7 +807,11 @@ export class HtmlDiagramRenderer {
         const parent = rendered.getThreadBody(statement.threadId);
         const element = this.createBlock("diagram-block diagram-goto-block");
 
-        element.textContent = `goto ${statement.labelId}`;
+        element.textContent = "⤴️";
+        element.title = `goto ${statement.labelId}`;
+        element.dataset.gotoTarget = statement.labelId;
+        element.setAttribute("role", "img");
+        element.setAttribute("aria-label", `goto ${statement.labelId}`);
 
         this.applyBranchIndent(element, context);
 
@@ -815,7 +833,6 @@ export class HtmlDiagramRenderer {
             kind: "goto",
             blockElement: element,
             target: new TargetRef(statement.threadId, statement.labelId),
-            text: `goto ${statement.labelId}`,
         });
 
         return element;
@@ -988,7 +1005,7 @@ export class HtmlDiagramRenderer {
      * @returns The indentation width in CSS pixels.
      */
     private getBranchIndentPx(): number {
-        return 32;
+        return 48;
     }
 
     /**

@@ -178,8 +178,10 @@ export class DiagramParser {
      */
     private parseIf(): IfStatement {
         const ifToken = this.expect("if");
+        const entryLaneId = this.currentLaneId;
+
         const statement = new IfStatement(
-            new Condition(ifToken.args[0] ?? ""),
+            new Condition(ifToken.args[0]!),
             this.requireCurrentLaneId(ifToken),
             [],
             [],
@@ -187,54 +189,83 @@ export class DiagramParser {
             this.location(ifToken),
         );
 
-        for (const child of this.parseStatementsUntil([
-            "elseif",
-            "else",
-            "endif",
-            "eof",
-        ])) {
-            statement.addThenStatement(child);
-        }
+        try {
+            this.currentLaneId = entryLaneId;
 
-        while (this.is("elseif")) {
-            const elseIfToken = this.expect("elseif");
-            const branch = new ElseIfBranch(
-                new Condition(elseIfToken.args[0] ?? ""),
-                [],
-                this.location(elseIfToken),
-            );
-
-            for (const child of this.parseStatementsUntil([
+            const thenStatements = this.parseStatementsUntil([
                 "elseif",
                 "else",
                 "endif",
                 "eof",
-            ])) {
-                branch.addStatement(child);
+            ]);
+
+            for (const child of thenStatements) {
+                statement.addThenStatement(child);
             }
 
-            statement.addElseIfBranch(branch);
-        }
+            while (this.is("elseif")) {
+                /*
+                 * A sibling branch starts in the lane that was active when the
+                 * enclosing if statement was entered.
+                 */
+                this.currentLaneId = entryLaneId;
 
-        if (this.is("else")) {
-            this.advance();
+                const elseifToken = this.expect("elseif");
 
-            for (const child of this.parseStatementsUntil([
-                "endif",
-                "eof",
-            ])) {
-                statement.addElseStatement(child);
+                const branch = new ElseIfBranch(
+                    new Condition(elseifToken.args[0]!),
+                    [],
+                    this.location(elseifToken),
+                );
+
+                const branchStatements = this.parseStatementsUntil([
+                    "elseif",
+                    "else",
+                    "endif",
+                    "eof",
+                ]);
+
+                for (const child of branchStatements) {
+                    branch.addStatement(child);
+                }
+
+                statement.addElseIfBranch(branch);
             }
-        }
 
-        if (this.is("endif")) {
-            this.advance();
-        } else {
-            this.error('Missing "endif"', this.peek());
-        }
+            if (this.is("else")) {
+                /*
+                 * The else branch also starts in the enclosing if statement's
+                 * entry lane.
+                 */
+                this.currentLaneId = entryLaneId;
+                this.advance();
 
-        return statement;
+                const elseStatements = this.parseStatementsUntil([
+                    "endif",
+                    "eof",
+                ]);
+
+                for (const child of elseStatements) {
+                    statement.addElseStatement(child);
+                }
+            }
+
+            if (this.is("endif")) {
+                this.advance();
+            } else {
+                this.error('Missing "endif"', this.peek());
+            }
+
+            return statement;
+        } finally {
+            /*
+             * Lane switches inside the if statement must not affect statements
+             * following the if statement.
+             */
+            this.currentLaneId = entryLaneId;
+        }
     }
+
 
     /**
      * Parses statements until one of the supplied stopping token kinds is reached.

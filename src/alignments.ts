@@ -15,34 +15,34 @@ function pxNum(value: string): number {
 }
 
 /**
- * Finds the thread lane that contains an element.
+ * Finds the lane that contains an element.
  *
  * @param element - HTML element to inspect or modify.
- * @returns The containing `.diagram-thread` element.
+ * @returns The containing `.diagram-lane` element.
  */
-function getThreadElement(element: HTMLElement): HTMLElement {
+function getLaneElement(element: HTMLElement): HTMLElement {
     let parent: HTMLElement | null = element;
 
-    while (parent && !parent.classList.contains("diagram-thread")) {
+    while (parent && !parent.classList.contains("diagram-lane")) {
         parent = parent.parentElement;
     }
 
     if (!parent) {
-        throw new Error(`Element is not inside .diagram-thread: ${element.id}`);
+        throw new Error(`Element is not inside .diagram-lane: ${element.id}`);
     }
 
     return parent;
 }
 
 /**
- * Returns the layout elements of a thread in document order.
+ * Returns the layout elements of a lane in document order.
  *
- * @param thread - Thread lane whose layout elements are inspected.
- * @returns The thread layout elements in DOM order.
+ * @param lane - Lane whose layout elements are inspected.
+ * @returns The lane layout elements in DOM order.
  */
-function getOrderedLayoutElements(thread: HTMLElement): HTMLElement[] {
+function getOrderedLayoutElements(lane: HTMLElement): HTMLElement[] {
     return Array.from(
-        thread.querySelectorAll<HTMLElement>(
+        lane.querySelectorAll<HTMLElement>(
             ".diagram-layout-element",
         ),
     );
@@ -63,24 +63,24 @@ function describeElement(element: HTMLElement): string {
 }
 
 /**
- * Determines whether an unresolved alignment precedes a target element in its thread.
+ * Determines whether an unresolved alignment precedes a target element in its lane.
  *
  * @param pending - Elements whose alignment dependencies remain unresolved.
- * @param thread - Thread lane whose layout elements are inspected.
+ * @param lane - Lane whose layout elements are inspected.
  * @param target - Target element, point, reference, or route endpoint.
  * @returns Whether an unresolved element occurs before the target.
  */
 function hasPendingBefore(
     pending: Set<HTMLElement>,
-    thread: HTMLElement,
+    lane: HTMLElement,
     target: HTMLElement,
 ): boolean {
-    const elements = getOrderedLayoutElements(thread);
+    const elements = getOrderedLayoutElements(lane);
     const targetIndex = elements.indexOf(target);
 
     if (targetIndex < 0) {
         throw new Error(
-            `Target is not inside its thread layout list: ${describeElement(target)}`,
+            `Target is not inside its lane layout list: ${describeElement(target)}`,
         );
     }
 
@@ -104,8 +104,8 @@ function canResolveAlignment(
     dependency: AlignmentDependency,
     pending: Set<HTMLElement>,
 ): boolean {
-    const boxThread = getThreadElement(dependency.box);
-    const anchorThread = getThreadElement(dependency.anchor);
+    const boxLane = getLaneElement(dependency.box);
+    const anchorLane = getLaneElement(dependency.anchor);
 
     /*
      * An unresolved anchor can still move vertically, so its dependent box
@@ -115,11 +115,11 @@ function canResolveAlignment(
         return false;
     }
 
-    if (hasPendingBefore(pending, boxThread, dependency.box)) {
+    if (hasPendingBefore(pending, boxLane, dependency.box)) {
         return false;
     }
 
-    if (hasPendingBefore(pending, anchorThread, dependency.anchor)) {
+    if (hasPendingBefore(pending, anchorLane, dependency.anchor)) {
         return false;
     }
 
@@ -181,7 +181,7 @@ function alignElementY(
  * order or introduce overlap.
  *
  * @param rendered - Rendered diagram whose alignment dependencies are applied.
- * @throws Error if a dependency references an element outside its thread or
+ * @throws Error if a dependency references an element outside its lane or
  * if the dependency graph cannot be resolved.
  */
 export function resolveAlignments(rendered: RenderedDiagram): void {

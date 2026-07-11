@@ -3,7 +3,7 @@
 /** Identifies every node type currently supported by the workflow DSL. */
 export type NodeKind =
     | "diagram"
-    | "thread"
+    | "lane"
     | "label"
     | "do"
     | "if"
@@ -68,33 +68,33 @@ export abstract class Statement extends AstNode {
      * Creates a statement.
      *
      * @param kind - Discriminant identifying the statement type.
-     * @param threadId - Identifier of the thread lane containing the statement.
+     * @param laneId - Identifier of the lane containing the statement.
      * @param location - Optional source location of the statement.
      */
     protected constructor(
         kind: NodeKind,
-        public readonly threadId: string,
+        public readonly laneId: string,
         location?: SourceLocation,
     ) {
         super(kind, location);
     }
 }
 
-/** Identifies a label by its thread and label identifiers. */
+/** Identifies a label by its lane and label identifiers. */
 export class TargetRef {
     /**
      * Creates a target reference.
      *
-     * @param threadId - Identifier of the target thread.
+     * @param laneId - Identifier of the target lane.
      * @param labelId - Identifier of the target label.
      */
     constructor(
-        public readonly threadId: string,
+        public readonly laneId: string,
         public readonly labelId: string,
     ) { }
 
     /**
-     * Parses a target in `threadId.labelId` form.
+     * Parses a target in `laneId.labelId` form.
      *
      * @param text - Target reference text.
      * @returns Parsed target reference.
@@ -110,9 +110,9 @@ export class TargetRef {
         return new TargetRef(parts[0]!, parts[1]!);
     }
 
-    /** Returns the canonical `threadId.labelId` representation. */
+    /** Returns the canonical `laneId.labelId` representation. */
     public toString(): string {
-        return `${this.threadId}.${this.labelId}`;
+        return `${this.laneId}.${this.labelId}`;
     }
 }
 
@@ -126,13 +126,13 @@ export class Condition {
 
 /** Root node containing declarations and globally ordered statements. */
 export class DiagramDocument extends AstNode {
-    /** Thread declarations in source order. */
-    public readonly threads: ThreadDecl[];
+    /** Lane declarations in source order. */
+    public readonly lanes: LaneDecl[];
 
     /**
      * Statements in global execution order.
      *
-     * Lane switches change the thread assigned to following statements without
+     * Lane switches change the lane assigned to following statements without
      * changing this global sequence.
      */
     public readonly statements: Statement[];
@@ -140,43 +140,43 @@ export class DiagramDocument extends AstNode {
     /**
      * Creates a diagram document.
      *
-     * @param threads - Initial thread declarations.
+     * @param lanes - Initial lane declarations.
      * @param statements - Initial globally ordered statements.
      * @param location - Optional source location of the document.
      */
     constructor(
-        threads: ThreadDecl[] = [],
+        lanes: LaneDecl[] = [],
         statements: Statement[] = [],
         location?: SourceLocation,
     ) {
         super("diagram", location);
-        this.threads = threads;
+        this.lanes = lanes;
         this.statements = statements;
     }
 
-    /** @param thread - Thread declaration to append. */
-    public addThread(thread: ThreadDecl): void {
-        this.threads.push(thread);
+    /** @param lane - Lane declaration to append. */
+    public addLane(lane: LaneDecl): void {
+        this.lanes.push(lane);
     }
 
     /**
-     * Appends a statement to the global sequence and its owning thread.
+     * Appends a statement to the global sequence and its owning lane.
      *
      * @param statement - Statement to append.
      */
     public addStatement(statement: Statement): void {
         this.statements.push(statement);
-        this.findThread(statement.threadId)?.addStatement(statement);
+        this.findLane(statement.laneId)?.addStatement(statement);
     }
 
     /**
-     * Finds a declared thread.
+     * Finds a declared lane.
      *
-     * @param threadId - Thread identifier to find.
+     * @param laneId - Lane identifier to find.
      * @returns Matching declaration, or `undefined` when no match exists.
      */
-    public findThread(threadId: string): ThreadDecl | undefined {
-        return this.threads.find((thread) => thread.id === threadId);
+    public findLane(laneId: string): LaneDecl | undefined {
+        return this.lanes.find((lane) => lane.id === laneId);
     }
 
     /** Returns every label, including labels nested inside conditional branches. */
@@ -185,18 +185,18 @@ export class DiagramDocument extends AstNode {
     }
 
     /**
-     * Finds a label by thread and label identifier.
+     * Finds a label by lane and label identifier.
      *
-     * @param threadId - Identifier of the label's thread.
+     * @param laneId - Identifier of the label's lane.
      * @param labelId - Label identifier.
      * @returns Matching label, or `undefined` when no match exists.
      */
     public findLabel(
-        threadId: string,
+        laneId: string,
         labelId: string,
     ): LabelStatement | undefined {
         return this.getAllLabels().find(
-            (label) => label.threadId === threadId && label.id === labelId,
+            (label) => label.laneId === laneId && label.id === labelId,
         );
     }
 
@@ -204,7 +204,7 @@ export class DiagramDocument extends AstNode {
     public validate(): Diagnostic[] {
         const diagnostics: Diagnostic[] = [];
 
-        this.validateDuplicateThreads(diagnostics);
+        this.validateDuplicateLanes(diagnostics);
         this.validateDuplicateLabels(diagnostics);
         this.validateStatements(this.statements, diagnostics);
 
@@ -212,29 +212,29 @@ export class DiagramDocument extends AstNode {
     }
 
     /**
-     * Adds diagnostics for duplicate thread identifiers.
+     * Adds diagnostics for duplicate lane identifiers.
      *
      * @param diagnostics - Collection that receives validation diagnostics.
      */
-    private validateDuplicateThreads(diagnostics: Diagnostic[]): void {
+    private validateDuplicateLanes(diagnostics: Diagnostic[]): void {
         const seen = new Set<string>();
 
-        for (const thread of this.threads) {
-            if (seen.has(thread.id)) {
+        for (const lane of this.lanes) {
+            if (seen.has(lane.id)) {
                 diagnostics.push(
                     new Diagnostic(
-                        `Duplicate thread id: ${thread.id}`,
-                        thread.location,
+                        `Duplicate lane id: ${lane.id}`,
+                        lane.location,
                     ),
                 );
             } else {
-                seen.add(thread.id);
+                seen.add(lane.id);
             }
         }
     }
 
     /**
-     * Adds diagnostics for duplicate label identifiers within a thread.
+     * Adds diagnostics for duplicate label identifiers within a lane.
      *
      * @param diagnostics - Collection that receives validation diagnostics.
      */
@@ -242,12 +242,12 @@ export class DiagramDocument extends AstNode {
         const seen = new Set<string>();
 
         for (const label of this.getAllLabels()) {
-            const key = `${label.threadId}.${label.id}`;
+            const key = `${label.laneId}.${label.id}`;
 
             if (seen.has(key)) {
                 diagnostics.push(
                     new Diagnostic(
-                        `Duplicate label id in thread "${label.threadId}": ${label.id}`,
+                        `Duplicate label id in lane "${label.laneId}": ${label.id}`,
                         label.location,
                     ),
                 );
@@ -268,10 +268,10 @@ export class DiagramDocument extends AstNode {
         diagnostics: Diagnostic[],
     ): void {
         for (const statement of statements) {
-            if (!this.findThread(statement.threadId)) {
+            if (!this.findLane(statement.laneId)) {
                 diagnostics.push(
                     new Diagnostic(
-                        `Unknown statement thread: ${statement.threadId}`,
+                        `Unknown statement lane: ${statement.laneId}`,
                         statement.location,
                     ),
                 );
@@ -307,10 +307,10 @@ export class DiagramDocument extends AstNode {
         statement: GotoStatement,
         diagnostics: Diagnostic[],
     ): void {
-        if (!this.findLabel(statement.threadId, statement.labelId)) {
+        if (!this.findLabel(statement.laneId, statement.labelId)) {
             diagnostics.push(
                 new Diagnostic(
-                    `Unknown goto label "${statement.labelId}" in thread "${statement.threadId}"`,
+                    `Unknown goto label "${statement.labelId}" in lane "${statement.laneId}"`,
                     statement.location,
                 ),
             );
@@ -329,17 +329,17 @@ export class DiagramDocument extends AstNode {
         diagnostics: Diagnostic[],
         location?: SourceLocation,
     ): void {
-        if (!this.findThread(target.threadId)) {
+        if (!this.findLane(target.laneId)) {
             diagnostics.push(
                 new Diagnostic(
-                    `Unknown target thread: ${target.threadId}`,
+                    `Unknown target lane: ${target.laneId}`,
                     location,
                 ),
             );
             return;
         }
 
-        if (!this.findLabel(target.threadId, target.labelId)) {
+        if (!this.findLabel(target.laneId, target.labelId)) {
             diagnostics.push(
                 new Diagnostic(
                     `Unknown target label: ${target.toString()}`,
@@ -350,17 +350,17 @@ export class DiagramDocument extends AstNode {
     }
 }
 
-/** Declares a workflow thread lane. */
-export class ThreadDecl extends AstNode {
-    /** Statements assigned to the thread, preserving their global order. */
+/** Declares a workflow lane. */
+export class LaneDecl extends AstNode {
+    /** Statements assigned to the lane, preserving their global order. */
     public readonly statements: Statement[];
 
     /**
-     * Creates a thread declaration.
+     * Creates a lane declaration.
      *
-     * @param id - Unique thread identifier.
-     * @param title - User-facing thread title.
-     * @param statements - Initial statements assigned to the thread.
+     * @param id - Unique lane identifier.
+     * @param title - User-facing lane title.
+     * @param statements - Initial statements assigned to the lane.
      * @param location - Optional source location of the declaration.
      */
     constructor(
@@ -369,17 +369,17 @@ export class ThreadDecl extends AstNode {
         statements: Statement[] = [],
         location?: SourceLocation,
     ) {
-        super("thread", location);
+        super("lane", location);
         this.statements = statements;
     }
 
-    /** @param statement - Statement to append to the thread. */
+    /** @param statement - Statement to append to the lane. */
     public addStatement(statement: Statement): void {
         this.statements.push(statement);
     }
 
     /**
-     * Finds a label inside this thread, including nested branches.
+     * Finds a label inside this lane, including nested branches.
      *
      * @param labelId - Label identifier to find.
      * @returns Matching label, or `undefined` when no match exists.
@@ -388,27 +388,27 @@ export class ThreadDecl extends AstNode {
         return this.getAllLabels().find((label) => label.id === labelId);
     }
 
-    /** Returns all labels in this thread, including labels in nested branches. */
+    /** Returns all labels in this lane, including labels in nested branches. */
     public getAllLabels(): LabelStatement[] {
         return collectLabels(this.statements);
     }
 }
 
-/** Declares an addressable label in a thread. */
+/** Declares an addressable label in a lane. */
 export class LabelStatement extends Statement {
     /**
      * Creates a label statement.
      *
-     * @param id - Label identifier, unique within its thread.
-     * @param threadId - Identifier of the containing thread.
+     * @param id - Label identifier, unique within its lane.
+     * @param laneId - Identifier of the containing lane.
      * @param location - Optional source location of the statement.
      */
     constructor(
         public readonly id: string,
-        threadId: string,
+        laneId: string,
         location?: SourceLocation,
     ) {
-        super("label", threadId, location);
+        super("label", laneId, location);
     }
 }
 
@@ -418,15 +418,15 @@ export class DoStatement extends Statement {
      * Creates an action statement.
      *
      * @param text - User-facing action text.
-     * @param threadId - Identifier of the containing thread.
+     * @param laneId - Identifier of the containing lane.
      * @param location - Optional source location of the statement.
      */
     constructor(
         public readonly text: string,
-        threadId: string,
+        laneId: string,
         location?: SourceLocation,
     ) {
-        super("do", threadId, location);
+        super("do", laneId, location);
     }
 }
 
@@ -445,7 +445,7 @@ export class IfStatement extends Statement {
      * Creates a conditional statement.
      *
      * @param condition - Condition of the first branch.
-     * @param threadId - Thread containing the conditional header.
+     * @param laneId - Lane containing the conditional header.
      * @param thenStatements - Initial first-branch statements.
      * @param elseIfBranches - Initial `else if` branches.
      * @param elseStatements - Initial final-branch statements.
@@ -453,13 +453,13 @@ export class IfStatement extends Statement {
      */
     constructor(
         public readonly condition: Condition,
-        threadId: string,
+        laneId: string,
         thenStatements: Statement[] = [],
         elseIfBranches: ElseIfBranch[] = [],
         elseStatements: Statement[] = [],
         location?: SourceLocation,
     ) {
-        super("if", threadId, location);
+        super("if", laneId, location);
         this.thenStatements = thenStatements;
         this.elseIfBranches = elseIfBranches;
         this.elseStatements = elseStatements;
@@ -508,39 +508,39 @@ export class ElseIfBranch extends AstNode {
     }
 }
 
-/** Transfers execution to a label in the same thread. */
+/** Transfers execution to a label in the same lane. */
 export class GotoStatement extends Statement {
     /**
      * Creates a `goto` statement.
      *
      * @param labelId - Destination label identifier.
-     * @param threadId - Identifier of the containing thread.
+     * @param laneId - Identifier of the containing lane.
      * @param location - Optional source location of the statement.
      */
     constructor(
         public readonly labelId: string,
-        threadId: string,
+        laneId: string,
         location?: SourceLocation,
     ) {
-        super("goto", threadId, location);
+        super("goto", laneId, location);
     }
 }
 
-/** Waits for a label in another or the same thread. */
+/** Waits for a label in another or the same lane. */
 export class WaitStatement extends Statement {
     /**
      * Creates a `wait` statement.
      *
      * @param target - Label whose completion releases the wait.
-     * @param threadId - Identifier of the containing thread.
+     * @param laneId - Identifier of the containing lane.
      * @param location - Optional source location of the statement.
      */
     constructor(
         public readonly target: TargetRef,
-        threadId: string,
+        laneId: string,
         location?: SourceLocation,
     ) {
-        super("wait", threadId, location);
+        super("wait", laneId, location);
     }
 }
 

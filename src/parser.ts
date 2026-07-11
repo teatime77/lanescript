@@ -12,7 +12,7 @@ import {
     SourceLocation,
     type Statement,
     TargetRef,
-    ThreadDecl,
+    LaneDecl,
     WaitStatement,
 } from "./ast.js";
 import {
@@ -45,7 +45,7 @@ export class DiagramParser {
     private tokens: Token[] = [];
     private position = 0;
     private diagnostics: Diagnostic[] = [];
-    private currentThreadId: string | undefined;
+    private currentLaneId: string | undefined;
 
     /**
      * Parses workflow DSL source text.
@@ -62,13 +62,13 @@ export class DiagramParser {
         this.tokens = lexerResult.tokens;
         this.position = 0;
         this.diagnostics = [...lexerResult.diagnostics];
-        this.currentThreadId = undefined;
+        this.currentLaneId = undefined;
 
         const document = new DiagramDocument();
 
         while (!this.is("eof")) {
-            if (this.is("thread")) {
-                document.addThread(this.parseThreadDeclaration());
+            if (this.is("laneDeclaration")) {
+                document.addLane(this.parseLaneDeclaration());
                 continue;
             }
 
@@ -85,14 +85,14 @@ export class DiagramParser {
     }
 
     /**
-     * Parses the current thread declaration token.
+     * Parses the current lane declaration token.
      *
-     * @returns The parsed thread declaration.
+     * @returns The parsed lane declaration.
      */
-    private parseThreadDeclaration(): ThreadDecl {
-        const token = this.expect("thread");
+    private parseLaneDeclaration(): LaneDecl {
+        const token = this.expect("laneDeclaration");
 
-        return new ThreadDecl(
+        return new LaneDecl(
             token.args[0] ?? "",
             token.args[1] ?? "",
             [],
@@ -109,16 +109,16 @@ export class DiagramParser {
         const token = this.peek();
 
         switch (token.kind) {
-            case "lane":
+            case "laneSwitch":
                 this.advance();
-                this.currentThreadId = token.args[0] ?? "";
+                this.currentLaneId = token.args[0] ?? "";
                 return undefined;
 
             case "label":
                 this.advance();
                 return new LabelStatement(
                     token.args[0] ?? "",
-                    this.requireCurrentThreadId(token),
+                    this.requireCurrentLaneId(token),
                     this.location(token),
                 );
 
@@ -126,7 +126,7 @@ export class DiagramParser {
                 this.advance();
                 return new DoStatement(
                     token.args[0] ?? "",
-                    this.requireCurrentThreadId(token),
+                    this.requireCurrentLaneId(token),
                     this.location(token),
                 );
 
@@ -134,7 +134,7 @@ export class DiagramParser {
                 this.advance();
                 return new GotoStatement(
                     token.args[0] ?? "",
-                    this.requireCurrentThreadId(token),
+                    this.requireCurrentLaneId(token),
                     this.location(token),
                 );
 
@@ -142,7 +142,7 @@ export class DiagramParser {
                 this.advance();
                 return new WaitStatement(
                     TargetRef.parse(token.args[0] ?? ""),
-                    this.requireCurrentThreadId(token),
+                    this.requireCurrentLaneId(token),
                     this.location(token),
                 );
 
@@ -156,8 +156,8 @@ export class DiagramParser {
                 this.advance();
                 return undefined;
 
-            case "thread":
-                this.error("Thread declaration is not allowed inside a conditional block", token);
+            case "laneDeclaration":
+                this.error("Lane declaration is not allowed inside a conditional block", token);
                 this.advance();
                 return undefined;
 
@@ -180,7 +180,7 @@ export class DiagramParser {
         const ifToken = this.expect("if");
         const statement = new IfStatement(
             new Condition(ifToken.args[0] ?? ""),
-            this.requireCurrentThreadId(ifToken),
+            this.requireCurrentLaneId(ifToken),
             [],
             [],
             [],
@@ -257,14 +257,14 @@ export class DiagramParser {
     }
 
     /**
-     * Returns the selected thread identifier or records a diagnostic when none is selected.
+     * Returns the selected lane identifier or records a diagnostic when none is selected.
      *
      * @param token - Lexer token associated with the operation.
-     * @returns The current thread identifier, or an empty string after reporting an error.
+     * @returns The current lane identifier, or an empty string after reporting an error.
      */
-    private requireCurrentThreadId(token: Token): string {
-        if (this.currentThreadId !== undefined && this.currentThreadId !== "") {
-            return this.currentThreadId;
+    private requireCurrentLaneId(token: Token): string {
+        if (this.currentLaneId !== undefined && this.currentLaneId !== "") {
+            return this.currentLaneId;
         }
 
         this.error(

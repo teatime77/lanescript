@@ -4,8 +4,8 @@ import { Diagnostic, SourceLocation } from "./ast.js";
 
 /** Identifies token types emitted by {@link DiagramLexer}. */
 export type TokenKind =
-    | "thread"
-    | "lane"
+    | "laneDeclaration"
+    | "laneSwitch"
     | "label"
     | "do"
     | "if"
@@ -67,11 +67,11 @@ export class DiagramLexer {
     constructor() {
         this.rules = [
             {
-                kind: "thread",
-                regex: new RegExp(`^thread\\s+(${this.id})\\s*:\\s*(.+)$`),
+                kind: "laneDeclaration",
+                regex: new RegExp(`^lane\\s+(${this.id})\\s*:\\s*(.+)$`),
             },
             {
-                kind: "lane",
+                kind: "laneSwitch",
                 regex: new RegExp(`^\\|(${this.id})\\|$`),
             },
             {

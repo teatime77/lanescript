@@ -9,7 +9,7 @@ import {
     LabelStatement,
     type Statement,
     TargetRef,
-    type ThreadDecl,
+    type LaneDecl,
     WaitStatement,
 } from "./ast.js";
 import type { ParseResult } from "./parser.js";
@@ -21,7 +21,7 @@ type BranchRenderContext = {
 /** Identifies the semantic routing behavior of a rendered edge. */
 export type EdgeKind =
     | "flow"
-    | "cross-thread-flow"
+    | "cross-lane-flow"
     | "goto"
     | "wait";
 
@@ -45,8 +45,8 @@ export type RenderNode = {
     /** Stable identifier assigned by the renderer. */
     id: string;
 
-    /** Identifier of the containing thread. */
-    threadId: string;
+    /** Identifier of the containing lane. */
+    laneId: string;
 
     /** Visual and semantic role of the node. */
     role: RenderNodeRole;
@@ -100,7 +100,7 @@ type PendingReference = {
 type FlowExit = {
     statement?: Statement;
     element?: HTMLElement;
-    sourceThreadId: string;
+    sourceLaneId: string;
 };
 
 type FlowInfo = {
@@ -125,17 +125,17 @@ export class RenderedDiagram {
     /** Visible `end if` anchors indexed by their conditional statement. */
     public readonly ifEndMarkerElements = new WeakMap<IfStatement, HTMLElement>();
 
-    /** Label elements indexed by canonical `threadId.labelId` reference. */
+    /** Label elements indexed by canonical `laneId.labelId` reference. */
     public readonly labelElements = new Map<string, HTMLElement>();
 
-    /** Thread lane elements indexed by thread identifier. */
-    public readonly threadElements = new Map<string, HTMLElement>();
+    /** Lane elements indexed by lane identifier. */
+    public readonly laneElements = new Map<string, HTMLElement>();
 
-    /** Thread body elements indexed by thread identifier. */
-    public readonly threadBodyElements = new Map<string, HTMLElement>();
+    /** Lane body elements indexed by lane identifier. */
+    public readonly laneBodyElements = new Map<string, HTMLElement>();
 
-    /** Layout elements in top-to-bottom order within each thread. */
-    public readonly orderedElementsByThread = new Map<string, HTMLElement[]>();
+    /** Layout elements in top-to-bottom order within each lane. */
+    public readonly orderedElementsByLane = new Map<string, HTMLElement[]>();
 
     /** Semantic edges awaiting SVG routing. */
     public readonly edges: RenderEdge[] = [];
@@ -196,17 +196,17 @@ export class RenderedDiagram {
     }
 
     /**
-     * Returns the body element of a thread lane.
+     * Returns the body element of a lane.
      *
-     * @param threadId - Thread identifier.
-     * @returns Matching thread body.
-     * @throws Error if the thread was not rendered.
+     * @param laneId - Lane identifier.
+     * @returns Matching lane body.
+     * @throws Error if the lane was not rendered.
      */
-    public getThreadBody(threadId: string): HTMLElement {
-        const body = this.threadBodyElements.get(threadId);
+    public getLaneBody(laneId: string): HTMLElement {
+        const body = this.laneBodyElements.get(laneId);
 
         if (!body) {
-            throw new Error(`Unknown rendered thread body: ${threadId}`);
+            throw new Error(`Unknown rendered lane body: ${laneId}`);
         }
 
         return body;
@@ -247,17 +247,17 @@ export class RenderedDiagram {
     }
 
     /**
-     * Registers an element in both thread-local and global layout order.
+     * Registers an element in both lane-local and global layout order.
      *
-     * @param threadId - Identifier of the containing thread.
+     * @param laneId - Identifier of the containing lane.
      * @param element - Layout element to register.
      */
-    public addOrderedElement(threadId: string, element: HTMLElement): void {
-        let elements = this.orderedElementsByThread.get(threadId);
+    public addOrderedElement(laneId: string, element: HTMLElement): void {
+        let elements = this.orderedElementsByLane.get(laneId);
 
         if (!elements) {
             elements = [];
-            this.orderedElementsByThread.set(threadId, elements);
+            this.orderedElementsByLane.set(laneId, elements);
         }
 
         element.classList.add("diagram-layout-element");
@@ -341,7 +341,7 @@ export class HtmlDiagramRenderer {
     }
 
     /**
-     * Creates a same-thread or cross-thread flow edge from an exit to a statement.
+     * Creates a same-lane or cross-lane flow edge from an exit to a statement.
      *
      * @param rendered - Rendered diagram being read or updated.
      * @param exit - Control-flow exit to resolve.
@@ -356,9 +356,9 @@ export class HtmlDiagramRenderer {
         const target = rendered.getStatementElement(targetStatement);
 
         const kind: EdgeKind =
-            exit.sourceThreadId === targetStatement.threadId
+            exit.sourceLaneId === targetStatement.laneId
                 ? "flow"
-                : "cross-thread-flow";
+                : "cross-lane-flow";
 
         this.createEdge(
             rendered,
@@ -475,7 +475,7 @@ export class HtmlDiagramRenderer {
             exits: [
                 {
                     element: rendered.getIfEndMarker(statement),
-                    sourceThreadId: statement.threadId,
+                    sourceLaneId: statement.laneId,
                 },
             ],
         };
@@ -503,7 +503,7 @@ export class HtmlDiagramRenderer {
                 exits: [
                     {
                         statement,
-                        sourceThreadId: statement.threadId,
+                        sourceLaneId: statement.laneId,
                     },
                 ],
             };
@@ -529,7 +529,7 @@ export class HtmlDiagramRenderer {
             exits: [
                 {
                     statement,
-                    sourceThreadId: statement.threadId,
+                    sourceLaneId: statement.laneId,
                 },
             ],
         };
@@ -619,10 +619,10 @@ export class HtmlDiagramRenderer {
 
         mountElement.appendChild(root);
 
-        // Pass 1: Create all thread lanes.
-        for (const thread of document.threads) {
-            const lane = this.renderThread(thread, rendered);
-            lanes.appendChild(lane);
+        // Pass 1: Create all lanes.
+        for (const laneDeclaration of document.lanes) {
+            const laneElement = this.renderLane(laneDeclaration, rendered);
+            lanes.appendChild(laneElement);
         }
 
         // Pass 2: Render statements in global DSL order.
@@ -647,30 +647,30 @@ export class HtmlDiagramRenderer {
     }
 
     /**
-     * Renders one thread lane and registers its lane and body elements.
+     * Renders one lane and registers its lane and body elements.
      *
-     * @param thread - Thread lane whose layout elements are inspected.
+     * @param laneDeclaration - Lane declaration to render.
      * @param rendered - Rendered diagram being read or updated.
-     * @returns The rendered thread lane element.
+     * @returns The rendered lane element.
      */
-    private renderThread(
-        thread: ThreadDecl,
+    private renderLane(
+        laneDeclaration: LaneDecl,
         rendered: RenderedDiagram,
     ): HTMLElement {
-        const lane = this.createDiv("diagram-thread");
-        const title = this.createDiv("diagram-thread-title");
-        const body = this.createDiv("diagram-thread-body");
+        const laneElement = this.createDiv("diagram-lane");
+        const title = this.createDiv("diagram-lane-title");
+        const body = this.createDiv("diagram-lane-body");
 
-        title.textContent = thread.title;
+        title.textContent = laneDeclaration.title;
 
-        lane.appendChild(title);
-        lane.appendChild(body);
+        laneElement.appendChild(title);
+        laneElement.appendChild(body);
 
-        rendered.threadElements.set(thread.id, lane);
-        rendered.threadBodyElements.set(thread.id, body);
-        rendered.orderedElementsByThread.set(thread.id, []);
+        rendered.laneElements.set(laneDeclaration.id, laneElement);
+        rendered.laneBodyElements.set(laneDeclaration.id, body);
+        rendered.orderedElementsByLane.set(laneDeclaration.id, []);
 
-        return lane;
+        return laneElement;
     }
 
     /**
@@ -722,7 +722,7 @@ export class HtmlDiagramRenderer {
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(statement.threadId);
+        const parent = rendered.getLaneBody(statement.laneId);
         const element = this.createDiv("diagram-label-anchor");
 
         element.textContent = "📌";
@@ -734,19 +734,19 @@ export class HtmlDiagramRenderer {
 
         this.applyBranchIndent(element, context);
 
-        const nodeId = this.nextNodeId(statement.threadId, "label");
+        const nodeId = this.nextNodeId(statement.laneId, "label");
 
         this.registerNode(
             rendered,
             nodeId,
-            statement.threadId,
+            statement.laneId,
             "label",
             element,
             statement,
             true,
         );
 
-        const labelKey = `${statement.threadId}.${statement.id}`;
+        const labelKey = `${statement.laneId}.${statement.id}`;
         rendered.labelElements.set(labelKey, element);
 
         parent.appendChild(element);
@@ -767,19 +767,19 @@ export class HtmlDiagramRenderer {
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(statement.threadId);
+        const parent = rendered.getLaneBody(statement.laneId);
         const element = this.createBlock("diagram-block diagram-action-block");
 
         element.textContent = statement.text;
 
         this.applyBranchIndent(element, context);
 
-        const nodeId = this.nextNodeId(statement.threadId, "do");
+        const nodeId = this.nextNodeId(statement.laneId, "do");
 
         this.registerNode(
             rendered,
             nodeId,
-            statement.threadId,
+            statement.laneId,
             "action",
             element,
             statement,
@@ -804,7 +804,7 @@ export class HtmlDiagramRenderer {
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(statement.threadId);
+        const parent = rendered.getLaneBody(statement.laneId);
         const element = this.createBlock("diagram-block diagram-goto-block");
 
         element.textContent = "⤴️";
@@ -815,12 +815,12 @@ export class HtmlDiagramRenderer {
 
         this.applyBranchIndent(element, context);
 
-        const nodeId = this.nextNodeId(statement.threadId, "goto");
+        const nodeId = this.nextNodeId(statement.laneId, "goto");
 
         this.registerNode(
             rendered,
             nodeId,
-            statement.threadId,
+            statement.laneId,
             "goto",
             element,
             statement,
@@ -832,7 +832,7 @@ export class HtmlDiagramRenderer {
         rendered.pendingReferences.push({
             kind: "goto",
             blockElement: element,
-            target: new TargetRef(statement.threadId, statement.labelId),
+            target: new TargetRef(statement.laneId, statement.labelId),
         });
 
         return element;
@@ -851,19 +851,19 @@ export class HtmlDiagramRenderer {
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(statement.threadId);
+        const parent = rendered.getLaneBody(statement.laneId);
         const element = this.createBlock("diagram-block diagram-wait-block");
 
         element.textContent = `wait ${statement.target.toString()}`;
 
         this.applyBranchIndent(element, context);
 
-        const nodeId = this.nextNodeId(statement.threadId, "wait");
+        const nodeId = this.nextNodeId(statement.laneId, "wait");
 
         this.registerNode(
             rendered,
             nodeId,
-            statement.threadId,
+            statement.laneId,
             "wait",
             element,
             statement,
@@ -885,17 +885,17 @@ export class HtmlDiagramRenderer {
     /**
      * Renders the visible `end if` join row.
      *
-     * @param threadId - Identifier of the relevant thread.
+     * @param laneId - Identifier of the relevant lane.
      * @param rendered - Rendered diagram being read or updated.
      * @param context - Current rendering or routing context.
      * @returns The block element inside the rendered `end if` row.
      */
     private renderBranchEndRow(
-        threadId: string,
+        laneId: string,
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(threadId);
+        const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row diagram-if-end-row");
         const spine = this.createDiv("diagram-if-branch-spine");
         const block = this.createBlock("diagram-block diagram-if-end-anchor");
@@ -909,19 +909,19 @@ export class HtmlDiagramRenderer {
         row.appendChild(block);
         parent.appendChild(row);
 
-        const nodeId = this.nextNodeId(threadId, "endif");
+        const nodeId = this.nextNodeId(laneId, "endif");
 
         this.registerNode(
             rendered,
             nodeId,
-            threadId,
+            laneId,
             "branch",
             block,
             undefined,
             false,
         );
 
-        rendered.addOrderedElement(threadId, row);
+        rendered.addOrderedElement(laneId, row);
 
         return block;
     }
@@ -942,7 +942,7 @@ export class HtmlDiagramRenderer {
         const conditionBlocks: HTMLElement[] = [];
 
         const ifBlock = this.renderBranchConditionRow(
-            statement.threadId,
+            statement.laneId,
             `if ${statement.condition.text}`,
             rendered,
             statement,
@@ -962,7 +962,7 @@ export class HtmlDiagramRenderer {
         for (const branch of statement.elseIfBranches) {
             const elseIfBlock = this.renderElseIfBranch(
                 branch,
-                statement.threadId,
+                statement.laneId,
                 rendered,
                 context,
             );
@@ -972,7 +972,7 @@ export class HtmlDiagramRenderer {
 
         if (statement.elseStatements.length > 0) {
             this.renderBranchElseRow(
-                statement.threadId,
+                statement.laneId,
                 rendered,
                 context,
             );
@@ -987,7 +987,7 @@ export class HtmlDiagramRenderer {
         }
 
         const endIfBlock = this.renderBranchEndRow(
-            statement.threadId,
+            statement.laneId,
             rendered,
             context,
         );
@@ -1005,7 +1005,7 @@ export class HtmlDiagramRenderer {
      * @returns The indentation width in CSS pixels.
      */
     private getBranchIndentPx(): number {
-        return 48;
+        return 32;
     }
 
     /**
@@ -1060,7 +1060,7 @@ export class HtmlDiagramRenderer {
     /**
      * Renders a full-width `if` or `else if` condition row.
      *
-     * @param threadId - Identifier of the relevant thread.
+     * @param laneId - Identifier of the relevant lane.
      * @param text - Text to display, parse, or sanitize.
      * @param rendered - Rendered diagram being read or updated.
      * @param statement - Statement being processed.
@@ -1068,13 +1068,13 @@ export class HtmlDiagramRenderer {
      * @returns The condition block inside the rendered row.
      */
     private renderBranchConditionRow(
-        threadId: string,
+        laneId: string,
         text: string,
         rendered: RenderedDiagram,
         statement: Statement | undefined,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(threadId);
+        const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row");
         const spine = this.createDiv("diagram-if-branch-spine");
         const block = this.createBlock("diagram-block diagram-condition-block diagram-if-branch-condition");
@@ -1089,19 +1089,19 @@ export class HtmlDiagramRenderer {
         row.appendChild(block);
         parent.appendChild(row);
 
-        const nodeId = this.nextNodeId(threadId, "branch");
+        const nodeId = this.nextNodeId(laneId, "branch");
 
         this.registerNode(
             rendered,
             nodeId,
-            threadId,
+            laneId,
             statement ? "condition" : "branch",
             block,
             statement,
             false,
         );
 
-        rendered.addOrderedElement(threadId, row);
+        rendered.addOrderedElement(laneId, row);
 
         return block;
     }
@@ -1109,17 +1109,17 @@ export class HtmlDiagramRenderer {
     /**
      * Renders an `else` branch header row.
      *
-     * @param threadId - Identifier of the relevant thread.
+     * @param laneId - Identifier of the relevant lane.
      * @param rendered - Rendered diagram being read or updated.
      * @param context - Current rendering or routing context.
      * @returns The rendered `else` header element.
      */
     private renderBranchElseRow(
-        threadId: string,
+        laneId: string,
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
-        const parent = rendered.getThreadBody(threadId);
+        const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row");
         const spine = this.createDiv("diagram-if-branch-spine");
         const block = this.createDiv("diagram-if-else-header");
@@ -1134,12 +1134,12 @@ export class HtmlDiagramRenderer {
         row.appendChild(block);
         parent.appendChild(row);
 
-        const nodeId = this.nextNodeId(threadId, "branch");
+        const nodeId = this.nextNodeId(laneId, "branch");
 
         this.registerNode(
             rendered,
             nodeId,
-            threadId,
+            laneId,
             "branch",
             block,
             undefined,
@@ -1153,19 +1153,19 @@ export class HtmlDiagramRenderer {
      * Renders an `else if` header and its nested statements.
      *
      * @param branch - Conditional branch being rendered.
-     * @param parentThreadId - Identifier of the thread containing the branch.
+     * @param parentLaneId - Identifier of the lane containing the branch.
      * @param rendered - Rendered diagram being read or updated.
      * @param context - Current rendering or routing context.
      * @returns The rendered `else if` condition block.
      */
     private renderElseIfBranch(
         branch: ElseIfBranch,
-        parentThreadId: string,
+        parentLaneId: string,
         rendered: RenderedDiagram,
         context: BranchRenderContext,
     ): HTMLElement {
         const block = this.renderBranchConditionRow(
-            parentThreadId,
+            parentLaneId,
             `else if ${branch.condition.text}`,
             rendered,
             undefined,
@@ -1275,7 +1275,7 @@ export class HtmlDiagramRenderer {
      *
      * @param rendered - Rendered diagram being read or updated.
      * @param id - Renderer-generated identifier.
-     * @param threadId - Identifier of the relevant thread.
+     * @param laneId - Identifier of the relevant lane.
      * @param role - Semantic role assigned to the node.
      * @param element - HTML element to inspect or modify.
      * @param statement - Statement being processed.
@@ -1284,7 +1284,7 @@ export class HtmlDiagramRenderer {
     private registerNode(
         rendered: RenderedDiagram,
         id: string,
-        threadId: string,
+        laneId: string,
         role: RenderNodeRole,
         element: HTMLElement,
         statement?: Statement,
@@ -1292,7 +1292,7 @@ export class HtmlDiagramRenderer {
     ): void {
         const node: RenderNode = {
             id,
-            threadId,
+            laneId,
             role,
             element,
         };
@@ -1306,12 +1306,12 @@ export class HtmlDiagramRenderer {
         rendered.nodeElements.set(id, element);
 
         if (includeInFlow) {
-            rendered.addOrderedElement(threadId, element);
+            rendered.addOrderedElement(laneId, element);
         }
 
         element.id = id;
         element.classList.add(`role-${role}`);
-        element.classList.add(`thread-${this.safeClassName(threadId)}`);
+        element.classList.add(`lane-${this.safeClassName(laneId)}`);
     }
 
     /**
@@ -1362,13 +1362,13 @@ export class HtmlDiagramRenderer {
     /**
      * Generates the next unique node identifier.
      *
-     * @param threadId - Identifier of the relevant thread.
+     * @param laneId - Identifier of the relevant lane.
      * @param role - Semantic role assigned to the node.
      * @returns A unique node identifier.
      */
-    private nextNodeId(threadId: string, role: string): string {
+    private nextNodeId(laneId: string, role: string): string {
         this.nodeCounter++;
-        return `${this.safeId(threadId)}_${role}_${this.nodeCounter}`;
+        return `${this.safeId(laneId)}_${role}_${this.nodeCounter}`;
     }
 
     /**

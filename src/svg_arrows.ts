@@ -220,7 +220,7 @@ function getRoutingPriority(kind: EdgeKind): number {
         return 0;
     }
 
-    if (kind === "cross-thread-flow") {
+    if (kind === "cross-lane-flow") {
         return 1;
     }
 
@@ -640,7 +640,7 @@ function appendEdgePath(
 }
 
 /**
- * Obstacles are rendered nodes, not whole layout rows or thread lanes.
+ * Obstacles are rendered nodes, not whole layout rows or lanes.
  * Treating a full-width if-row as an obstacle would make routing impossible.
  */
 function collectObstacles(
@@ -1363,7 +1363,7 @@ function getConnection(
         };
     }
 
-    if (kind === "cross-thread-flow") {
+    if (kind === "cross-lane-flow") {
         if (target.centerX >= source.centerX) {
             return {
                 source: {

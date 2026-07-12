@@ -4,6 +4,7 @@ import {
     type EdgeKind,
     type RenderEdge,
     type RenderedDiagram,
+    type RenderedIfScope,
 } from "./html_renderer.js";
 
 type Point = {
@@ -108,6 +109,12 @@ export type SvgArrowOptions = {
     /** Radius used to round orthogonal path corners. Set to 0 for sharp bends. */
     cornerRadius: number;
 
+    /** Horizontal distance from an `if` header to its SVG scope bar. */
+    ifScopeOffsetX: number;
+
+    /** Empty horizontal gap between the scope's top arm and condition block. */
+    ifScopeHeaderGap: number;
+
     /** Combine two or more goto edges that have the same target. */
     combineGotoArrows: boolean;
 
@@ -129,6 +136,8 @@ const defaultOptions: SvgArrowOptions = {
     crossingPenalty: 80,
     overlapPenalty: 8,
     cornerRadius: 5,
+    ifScopeOffsetX: 18,
+    ifScopeHeaderGap: 3,
     combineGotoArrows: true,
     gotoBundleMinimumSize: 2,
 };
@@ -137,8 +146,9 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 const epsilon = 0.001;
 
 /**
- * Clears and redraws every semantic edge as an obstacle-avoiding SVG path.
+ * Clears and redraws SVG `if` scopes and obstacle-avoiding semantic edges.
  *
+ * Scope decorations are drawn first so arrows remain visible above them.
  * Edges are routed in semantic priority order. Same-target `goto` edges may
  * share a trunk, depending on the supplied options.
  *
@@ -165,6 +175,8 @@ export function drawSvgArrows(
     const defs = createSvgElement("defs");
     defs.appendChild(createArrowMarker(actualOptions));
     svg.appendChild(defs);
+
+    drawIfScopes(rendered, actualOptions);
 
     const context: RouteContext = {
         width: canvasSize.width,
@@ -212,6 +224,113 @@ export function drawSvgArrows(
         drawEdge(rendered, edge, context, actualOptions);
         drawnEdges.add(edge);
     }
+}
+
+/**
+ * Draws every structured `if` scope behind the arrow paths.
+ *
+ * @param rendered - Rendered diagram containing measured scope anchors.
+ * @param options - SVG geometry options.
+ */
+function drawIfScopes(
+    rendered: RenderedDiagram,
+    options: SvgArrowOptions,
+): void {
+    for (const scope of rendered.ifScopes) {
+        drawIfScope(rendered, scope, options);
+    }
+}
+
+/**
+ * Returns the anchor from which normal control flow leaves an `if` scope.
+ *
+ * A downward continuation leaves from the bottom-center of the invisible
+ * `end if` anchor. A cross-lane continuation leaves from its left-center or
+ * right-center, matching the normal edge-anchor rules. When the scope has no
+ * continuation edge, the bottom-center anchor is used as a stable fallback.
+ *
+ * @param rendered - Rendered diagram containing semantic continuation edges.
+ * @param scope - Scope whose invisible `end if` anchor is being measured.
+ * @param endRect - Rectangle of the invisible `end if` anchor.
+ * @returns The exact point where the SVG scope should meet its outgoing edge.
+ */
+function getIfScopeExitPoint(
+    rendered: RenderedDiagram,
+    scope: RenderedIfScope,
+    endRect: Rect,
+): Point {
+    const continuation = rendered.edges.find((edge) => (
+        edge.source === scope.endElement
+        && (
+            edge.kind === "flow"
+            || edge.kind === "cross-lane-flow"
+        )
+    ));
+
+    if (!continuation) {
+        return {
+            x: endRect.centerX,
+            y: endRect.bottom,
+        };
+    }
+
+    const targetRect = getRelativeRect(
+        continuation.target,
+        rendered.rootElement,
+    );
+
+    return getConnection(
+        endRect,
+        targetRect,
+        continuation.kind,
+    ).source;
+}
+
+/**
+ * Draws one bracket-shaped scope from the condition header to the invisible
+ * `end if` continuation anchor.
+ *
+ * The bottom arm terminates at the same anchor point used by the outgoing
+ * continuation edge. This keeps downward, leftward, and rightward arrows
+ * visually connected to the scope bracket.
+ *
+ * @param rendered - Rendered diagram containing the SVG overlay.
+ * @param scope - Measured HTML anchors defining one `if` scope.
+ * @param options - SVG geometry options.
+ */
+function drawIfScope(
+    rendered: RenderedDiagram,
+    scope: RenderedIfScope,
+    options: SvgArrowOptions,
+): void {
+    const start = getRelativeRect(scope.startElement, rendered.rootElement);
+    const end = getRelativeRect(scope.endElement, rendered.rootElement);
+    const exitPoint = getIfScopeExitPoint(rendered, scope, end);
+
+    const barX = Math.max(0, start.left - options.ifScopeOffsetX);
+    const topY = start.top;
+    const bottomY = Math.max(topY, exitPoint.y);
+    const topArmEndX = Math.max(
+        barX,
+        start.left - options.ifScopeHeaderGap,
+    );
+    const bottomArmEndX = Math.max(barX, exitPoint.x);
+
+    const path = createSvgElement("path");
+    path.setAttribute(
+        "d",
+        [
+            `M ${topArmEndX} ${topY}`,
+            `H ${barX}`,
+            `V ${bottomY}`,
+            `H ${bottomArmEndX}`,
+        ].join(" "),
+    );
+    path.setAttribute("fill", "none");
+    path.classList.add("diagram-if-scope");
+    path.dataset.laneId = scope.laneId;
+
+    rendered.svgElement.appendChild(path);
 }
 
 /** Route the main execution flow before optional loop/reference arrows. */
@@ -640,8 +759,9 @@ function appendEdgePath(
 }
 
 /**
- * Obstacles are rendered nodes, not whole layout rows or lanes.
+ * Obstacles are visible rendered nodes, not whole layout rows or lanes.
  * Treating a full-width if-row as an obstacle would make routing impossible.
+ * Invisible structural anchors are skipped because they must not force detours.
  */
 function collectObstacles(
     rendered: RenderedDiagram,
@@ -656,6 +776,10 @@ function collectObstacles(
     const obstacles: Rect[] = [];
 
     for (const element of elements) {
+        if (element.classList.contains("diagram-invisible-anchor")) {
+            continue;
+        }
+
         const rect = getRelativeRect(element, rendered.rootElement);
 
         if (rect.width <= 0 || rect.height <= 0) {

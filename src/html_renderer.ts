@@ -88,6 +88,21 @@ export type AlignmentDependency = {
     kind: AlignmentKind;
 };
 
+/** Describes the visible SVG scope decoration of one structured `if` block. */
+export type RenderedIfScope = {
+    /** Conditional statement represented by the scope. */
+    statement: IfStatement;
+
+    /** Lane containing the `if` header and join anchor. */
+    laneId: string;
+
+    /** Visible condition block that defines the top of the scope. */
+    startElement: HTMLElement;
+
+    /** Invisible continuation anchor that defines the bottom of the scope. */
+    endElement: HTMLElement;
+};
+
 type PendingReferenceKind = "wait" | "goto";
 
 type PendingReference = {
@@ -122,7 +137,7 @@ export class RenderedDiagram {
     /** Elements representing source statements. */
     public readonly statementElements = new WeakMap<Statement, HTMLElement>();
 
-    /** Visible `end if` anchors indexed by their conditional statement. */
+    /** Invisible `end if` continuation anchors indexed by conditional statement. */
     public readonly ifEndMarkerElements = new WeakMap<IfStatement, HTMLElement>();
 
     /** Label elements indexed by canonical `laneId.labelId` reference. */
@@ -148,6 +163,9 @@ export class RenderedDiagram {
 
     /** Layout elements in global DSL execution order. */
     public readonly orderedElementsByDocument: HTMLElement[] = [];
+
+    /** Structured `if` scopes drawn later as SVG decorations. */
+    public readonly ifScopes: RenderedIfScope[] = [];
 
     /**
      * Creates a rendered diagram container.
@@ -230,7 +248,7 @@ export class RenderedDiagram {
     }
 
     /**
-     * Returns the visible continuation anchor of an `if` block.
+     * Returns the invisible continuation anchor of an `if` block.
      *
      * @param statement - Conditional statement whose join anchor is required.
      * @returns Rendered `end if` element.
@@ -883,7 +901,7 @@ export class HtmlDiagramRenderer {
     }
 
     /**
-     * Renders the visible `end if` join row.
+     * Renders the invisible `end if` join row used for layout and flow anchoring.
      *
      * @param laneId - Identifier of the relevant lane.
      * @param rendered - Rendered diagram being read or updated.
@@ -897,15 +915,16 @@ export class HtmlDiagramRenderer {
     ): HTMLElement {
         const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row diagram-if-end-row");
-        const spine = this.createDiv("diagram-if-branch-spine");
-        const block = this.createBlock("diagram-block diagram-if-end-anchor");
+        const block = this.createBlock(
+            "diagram-block diagram-if-end-anchor diagram-invisible-anchor",
+        );
 
         row.style.position = "relative";
         this.applyBranchIndent(row, context);
 
         block.textContent = "end if";
+        block.setAttribute("aria-hidden", "true");
 
-        row.appendChild(spine);
         row.appendChild(block);
         parent.appendChild(row);
 
@@ -993,6 +1012,12 @@ export class HtmlDiagramRenderer {
         );
 
         rendered.ifEndMarkerElements.set(statement, endIfBlock);
+        rendered.ifScopes.push({
+            statement,
+            laneId: statement.laneId,
+            startElement: ifBlock,
+            endElement: endIfBlock,
+        });
 
         this.normalizeElementWidths(conditionBlocks);
 
@@ -1005,7 +1030,7 @@ export class HtmlDiagramRenderer {
      * @returns The indentation width in CSS pixels.
      */
     private getBranchIndentPx(): number {
-        return 32;
+        return 48;
     }
 
     /**
@@ -1076,8 +1101,9 @@ export class HtmlDiagramRenderer {
     ): HTMLElement {
         const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row");
-        const spine = this.createDiv("diagram-if-branch-spine");
-        const block = this.createBlock("diagram-block diagram-condition-block diagram-if-branch-condition");
+        const block = this.createBlock(
+            "diagram-block diagram-condition-block diagram-if-branch-condition",
+        );
 
         row.style.position = "relative";
         this.applyBranchIndent(row, context);
@@ -1085,7 +1111,6 @@ export class HtmlDiagramRenderer {
         block.textContent = text;
         block.classList.add("diagram-if-branch-header");
 
-        row.appendChild(spine);
         row.appendChild(block);
         parent.appendChild(row);
 
@@ -1121,7 +1146,6 @@ export class HtmlDiagramRenderer {
     ): HTMLElement {
         const parent = rendered.getLaneBody(laneId);
         const row = this.createDiv("diagram-if-branch-row");
-        const spine = this.createDiv("diagram-if-branch-spine");
         const block = this.createDiv("diagram-if-else-header");
 
         row.style.position = "relative";
@@ -1130,7 +1154,6 @@ export class HtmlDiagramRenderer {
         block.textContent = "else";
         block.classList.add("diagram-if-branch-header");
 
-        row.appendChild(spine);
         row.appendChild(block);
         parent.appendChild(row);
 

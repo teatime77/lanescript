@@ -60,6 +60,17 @@
     fill: currentColor;
 }
 
+/* Bracket showing the complete scope of a structured if statement. */
+.diagram-if-scope {
+    fill: none;
+    stroke: #73ef70;
+    stroke-width: 6;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+    pointer-events: none;
+    vector-effect: non-scaling-stroke;
+}
+
 .diagram-arrow-flow,
 .diagram-arrow-cross-lane-flow {
     opacity: 0.75;
@@ -154,22 +165,12 @@
     text-align: center;
 }
 
-/* Structured if rows */
+/* Structured if rows reserve space for the SVG scope bracket. */
 .diagram-if-branch-row {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    align-items: start;
-    column-gap: 8px;
+    display: block;
+    box-sizing: border-box;
     margin: 8px 0 4px;
-}
-
-.diagram-if-branch-spine {
-    align-self: stretch;
-    justify-self: center;
-    width: 2px;
-    min-height: 100%;
-    border-radius: 999px;
-    background: #777;
+    padding-left: 24px;
 }
 
 .diagram-if-branch-header {
@@ -186,15 +187,19 @@
     font-weight: 600;
 }
 
+/*
+ * Invisible join anchor retained for layout measurement and the continuation
+ * edge from the if block to the following statement.
+ */
 .diagram-if-end-anchor {
-    width: fit-content;
-    min-height: 10px;
-    padding: 2px 8px;
-    border: 1px solid currentColor;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    opacity: 0.55;
+    box-sizing: border-box;
+    width: 32px;
+    height: 12px;
+    min-height: 12px;
+    padding: 0;
+    border: 0;
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .diagram-if-end-row {
